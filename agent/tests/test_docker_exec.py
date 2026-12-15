@@ -554,3 +554,30 @@ def test_remove_verify_absence_after_rm():
     outcome = ex.execute(_remove_command())
     assert outcome["status"] == "UNKNOWN", outcome
     assert outcome["error_code"] == "VERIFY_FAILED"
+
+
+# --------------------------------------- probe retry (slow container start)
+
+
+def test_probe_retries_until_app_answers(monkeypatch):
+    """A container is Up before it listens (entrypoint, cross-arch
+    emulation); the deploy probe must wait instead of reporting
+    http_ok=false for an app that answers seconds later."""
+    answers = iter([None, None, 200])
+    monkeypatch.setattr(
+        DockerExecutor, "probe_status", lambda self, port, timeout=5.0: next(answers)
+    )
+    ex = DockerExecutor(
+        runner=FakeRunner(), probe_deadline_seconds=10, probe_interval_seconds=0
+    )
+    assert ex._probe_until_ready(18080) == 200
+
+
+def test_probe_retry_deadline_reports_last_status(monkeypatch):
+    monkeypatch.setattr(
+        DockerExecutor, "probe_status", lambda self, port, timeout=5.0: None
+    )
+    ex = DockerExecutor(
+        runner=FakeRunner(), probe_deadline_seconds=0, probe_interval_seconds=0
+    )
+    assert ex._probe_until_ready(18080) is None

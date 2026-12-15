@@ -24,9 +24,12 @@ def test_config_rejects_bad_scheme():
         Config(server_url="ftp://example", enrollment_token="t")
 
 
-def test_config_rejects_empty_enrollment_token():
+def test_config_rejects_empty_enrollment_token(tmp_path):
+    # Explicit state_file: the default ~/.nimbusops/agent.json exists on any
+    # machine where the agent has enrolled, which legitimately allows an
+    # empty token and made this test fail there.
     with pytest.raises(ConfigError):
-        Config(server_url="http://x", enrollment_token="")
+        Config(server_url="http://x", enrollment_token="", state_file=tmp_path / "nope.json")
 
 
 def test_config_allows_empty_token_when_identity_file_exists(tmp_path):

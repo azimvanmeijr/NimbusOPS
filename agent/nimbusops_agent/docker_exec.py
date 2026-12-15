@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -95,10 +97,26 @@ class DockerExecutor:
         self,
         runner: Callable[[list[str], float], tuple[int, str, str]] | None = None,
         timeout: float = DEFAULT_TIMEOUT,
+        probe_deadline_seconds: float | None = None,
+        probe_interval_seconds: float = 1.0,
     ) -> None:
         self._runner = runner or self._subprocess_runner
         self._timeout = timeout
         self._available: bool | None = None
+        # A freshly started container is "Up" before its process listens:
+        # image entrypoints, slow hosts, and cross-arch emulation (approved
+        # linux/amd64 images on an arm64 Mac via Colima) all widen that gap.
+        # The HTTP probe therefore retries until this deadline instead of
+        # reporting http_ok=false for an app that answers seconds later.
+        if probe_deadline_seconds is None:
+            try:
+                probe_deadline_seconds = float(
+                    os.environ.get("NIMBUSOPS_AGENT_PROBE_DEADLINE_SECONDS", "30")
+                )
+            except ValueError:
+                probe_deadline_seconds = 30.0
+        self._probe_deadline_seconds = max(0.0, probe_deadline_seconds)
+        self._probe_interval_seconds = max(0.0, probe_interval_seconds)
 
     # ------------------------------------------------------------- plumbing
 
@@ -372,7 +390,7 @@ class DockerExecutor:
                 "error_code": "VERIFY_FAILED",
                 "error_message": f"container not running after deploy (state={state!r})",
             }
-        status = self.probe_status(host_port) if host_port else None
+        status = self._probe_until_ready(host_port) if host_port else None
         return {
             "status": "SUCCEEDED",
             "result": {
@@ -645,6 +663,19 @@ class DockerExecutor:
     def inventory(self) -> dict[str, Any]:
         """Public wrapper: read-only inventory snapshot."""
         return self._inventory()
+
+    def _probe_until_ready(self, port: int) -> int | None:
+        """Probe until HTTP 200 or the deadline; return the last status seen.
+
+        Evidence stays honest: a port that never answers still reports the
+        final observed status (or None), never a fabricated success.
+        """
+        deadline = time.monotonic() + self._probe_deadline_seconds
+        status = self.probe_status(port)
+        while status != 200 and time.monotonic() < deadline:
+            time.sleep(self._probe_interval_seconds)
+            status = self.probe_status(port)
+        return status
 
     def probe_status(self, port: int, timeout: float = 5.0) -> int | None:
         """Exact HTTP status observed on the target's loopback port; None on error.

@@ -159,7 +159,12 @@ export default function Activity({ hostId }: { hostId?: string }) {
               }
             >
               {o.status}
-            </span>{" "}
+            </span>
+            {(o.degraded || o.result?.degraded === true) && (
+              <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800" role="status">
+                Degraded — HTTP probe never returned 200
+              </span>
+            )}{" "}
             · {formatTimestamp(o.updated_at)}
           </p>
           {o.error_message && (

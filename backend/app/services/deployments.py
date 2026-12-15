@@ -325,6 +325,7 @@ def _op_out(op: DeploymentOperation) -> OperationOut:
         except json.JSONDecodeError:
             result = None
     return OperationOut(
+        degraded=bool(isinstance(result, dict) and result.get("degraded") is True),
         id=op.id,
         deployment_id=op.deployment_id,
         host_id=op.host_id,
@@ -701,14 +702,14 @@ def get_operation(db: Session, operation_id: str) -> DeploymentOperation:
 
 def _reported_state(
     op: DeploymentOperation | None,
-) -> tuple[str | None, bool | None, int | None, datetime | None, str | None]:
+) -> tuple[str | None, bool | None, int | None, datetime | None, str | None, bool]:
     """Extract agent-reported container state from the most recent op with evidence."""
     if op is None or not op.result_json:
-        return None, None, None, None, None
+        return None, None, None, None, None, False
     try:
         result = json.loads(op.result_json)
     except json.JSONDecodeError:
-        return None, None, None, None, None
+        return None, None, None, None, None, False
     state = result.get("container_state")
     http_ok = result.get("http_ok")
     raw_status = result.get("http_status")
@@ -727,7 +728,8 @@ def _reported_state(
         raw_status = None
     if not isinstance(app_url, str):
         app_url = None
-    return state, http_ok, raw_status, op.completed_at or op.updated_at, app_url
+    degraded = result.get("degraded") is True
+    return state, http_ok, raw_status, op.completed_at or op.updated_at, app_url, degraded
 
 
 def _latest_ops_map(db: Session, deployment_ids: list[str]) -> dict[str, DeploymentOperation]:
@@ -774,7 +776,7 @@ def list_managed_apps(db: Session, limit: int = 100, offset: int = 0) -> tuple[l
     apps = []
     for dep, host, tmpl in rows:
         last_op = latest.get(dep.id)
-        state, http_ok, http_status, reported_at, _reported_url = _reported_state(last_op)
+        state, http_ok, http_status, reported_at, _reported_url, degraded = _reported_state(last_op)
         probe_url = probe_url_for(tmpl)
         apps.append(
             {
@@ -790,6 +792,7 @@ def list_managed_apps(db: Session, limit: int = 100, offset: int = 0) -> tuple[l
                 "http_ok": http_ok,
                 "http_status": http_status,
                 "reported_at": reported_at,
+                "degraded": degraded,
             }
         )
     return apps, total
@@ -801,7 +804,7 @@ def get_container_state(db: Session, deployment_id: str) -> dict:
     tmpl = db.get(DeploymentTemplate, dep.template_key)
     host = db.get(Host, dep.host_id)
     last_op = _latest_op(db, dep.id)
-    state, http_ok, http_status, reported_at, _reported_url = _reported_state(last_op)
+    state, http_ok, http_status, reported_at, _reported_url, degraded = _reported_state(last_op)
     if state is None:
         state = "NOT_REPORTED"
     probe_url = probe_url_for(tmpl) if tmpl else "http://localhost:18080/"
@@ -812,6 +815,7 @@ def get_container_state(db: Session, deployment_id: str) -> dict:
         "http_ok": http_ok,
         "http_status": http_status,
         "reported_at": reported_at,
+        "degraded": degraded,
         "container_name": dep.container_name,
         "app_url": app_url,
         "probe_url": probe_url,

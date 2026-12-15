@@ -1,14 +1,42 @@
 ﻿"""Pydantic schemas: agent (request) and public (response) contracts."""
 
+import json
+import re
 from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+_HOSTNAME_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def validate_hostname(value: str) -> str:
+    """Strict RFC-1123 hostname: dot-separated labels, no underscores/spaces.
+
+    Returns the normalized (stripped, lowercased) hostname.
+    """
+    if not isinstance(value, str):
+        raise ValueError("hostname must be a string")
+    normalized = value.strip().lower()
+    if not normalized or len(normalized) > 253 or normalized.endswith("."):
+        raise ValueError("invalid hostname")
+    labels = normalized.split(".")
+    if any(not _HOSTNAME_LABEL.fullmatch(label) for label in labels):
+        raise ValueError(
+            "invalid hostname: labels must be alphanumeric/hyphen, "
+            "not start or end with a hyphen"
+        )
+    return normalized
+
 
 # ---------------------------------------------------------------- agent API
 class EnrollRequest(BaseModel):
-    hostname: str = Field(min_length=1, max_length=255)
+    hostname: str = Field(min_length=1, max_length=253)
+
+    @field_validator("hostname")
+    @classmethod
+    def _hostname_strict(cls, v: str) -> str:
+        return validate_hostname(v)
     # Legacy shared enrollment token (O5: accepted through the Phase 3B
     # transition; removed in Phase 4).
     enrollment_token: str | None = Field(default=None, min_length=1, max_length=1024)
@@ -53,8 +81,11 @@ class InventoryContainer(BaseModel):
 
 
 class InventoryPayload(BaseModel):
+    # Accepted up to 500; the backend stores a bounded subset and marks the
+    # snapshot incomplete when truncated (see services.hosts.record_inventory).
     containers: list[InventoryContainer] = Field(max_length=500)
     observed_at: datetime
+    incomplete: bool = False
 
 
 class HeartbeatResponse(BaseModel):
@@ -231,6 +262,9 @@ class ReadinessResponse(BaseModel):
     ready: bool
     database: Literal["ok", "degraded"]
     version: str
+    # Honest degradation reasons (e.g. a critical unique index that could
+    # not be created because legacy duplicate rows exist).
+    reasons: list[str] = []
 
 
 # ------------------------------------------------------------------ Phase 2
@@ -327,6 +361,7 @@ class ManagedAppOut(BaseModel):
 class ManagedAppListResponse(BaseModel):
     applications: list[ManagedAppOut]
     count: int
+    total: int = 0
 
 
 class ContainerStateResponse(BaseModel):
@@ -356,8 +391,37 @@ class CommandResultRequest(BaseModel):
     result: dict | None = None
     error_code: str | None = Field(default=None, max_length=64)
     error_message: str | None = Field(default=None, max_length=512)
-    # Optional for backward compatibility; enforced when present.
-    claim_generation: int | None = Field(default=None, ge=0)
+    # Fencing token from the claim that delivered this operation. Required:
+    # a result without it cannot be distinguished from a stale redelivery.
+    claim_generation: int = Field(ge=0)
+
+    @field_validator("result")
+    @classmethod
+    def _result_bounded(cls, v: dict | None) -> dict | None:
+        """Bound agent result payloads before any full serialization/storage."""
+        if v is None:
+            return v
+
+        def walk(node, depth: int) -> int:
+            if depth > 6:
+                raise ValueError("result nesting too deep (max 6)")
+            if isinstance(node, dict):
+                if len(node) > 100:
+                    raise ValueError("result object too large (max 100 keys)")
+                return 1 + sum(walk(x, depth + 1) for x in node.values())
+            if isinstance(node, list):
+                if len(node) > 100:
+                    raise ValueError("result list too large (max 100 items)")
+                return 1 + sum(walk(x, depth + 1) for x in node)
+            if isinstance(node, str) and len(node) > 2048:
+                raise ValueError("result string too long (max 2048 chars)")
+            return 1
+
+        if walk(v, 0) > 500:
+            raise ValueError("result payload too complex (max 500 nodes)")
+        if len(json.dumps(v)) > 8192:
+            raise ValueError("result payload too large (max 8192 bytes serialized)")
+        return v
 
 
 class CommandResultResponse(BaseModel):

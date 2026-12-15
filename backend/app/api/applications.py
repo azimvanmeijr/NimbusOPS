@@ -72,13 +72,13 @@ def _op_response(db: Session, dep, op, dedup: bool) -> DeployResponse:
         template_key=dep.template_key,
         status=op.status,
         container_name=dep.container_name,
-        app_url=svc.probe_url_for(tmpl),
+        app_url=svc.access_url_for(host, tmpl) if host is not None else svc.probe_url_for(tmpl),
         deduplicated=dedup,
         op_type=op.op_type,
     )
 
 
-@router.get("/templates", response_model=TemplateListResponse)
+@router.api_route("/templates", methods=["GET", "HEAD"], response_model=TemplateListResponse)
 def list_templates(db: Session = Depends(get_db)) -> TemplateListResponse:
     templates = svc.list_templates(db)
     items = []
@@ -97,10 +97,14 @@ def list_templates(db: Session = Depends(get_db)) -> TemplateListResponse:
     return TemplateListResponse(templates=items)
 
 
-@router.get("/applications", response_model=ManagedAppListResponse)
-def list_applications(db: Session = Depends(get_db)) -> ManagedAppListResponse:
-    apps = svc.list_managed_apps(db)
-    return ManagedAppListResponse(applications=apps, count=len(apps))
+@router.api_route("/applications", methods=["GET", "HEAD"], response_model=ManagedAppListResponse)
+def list_applications(
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> ManagedAppListResponse:
+    apps, total = svc.list_managed_apps(db, limit=limit, offset=offset)
+    return ManagedAppListResponse(applications=apps, count=len(apps), total=total)
 
 
 @router.post("/applications/deploy", response_model=DeployResponse, status_code=202)
@@ -110,7 +114,7 @@ def deploy(
     db: Session = Depends(get_db),
 ) -> DeployResponse:
     _require_docker_enabled(db, req.host_id)
-    dep, op_row, dedup = svc.create_deployment(db, req)
+    dep, op_row, dedup = svc.create_deployment(db, req, actor=op.username)
     return _op_response(db, dep, op_row, dedup)
 
 
@@ -122,7 +126,7 @@ def start_app(
 ) -> DeployResponse:
     dep = svc._get_deployment_or_404(db, deployment_id)
     _require_docker_enabled(db, dep.host_id)
-    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "START")
+    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "START", actor=op.username)
     return _op_response(db, dep, op_row, dedup)
 
 
@@ -134,7 +138,7 @@ def stop_app(
 ) -> DeployResponse:
     dep = svc._get_deployment_or_404(db, deployment_id)
     _require_docker_enabled(db, dep.host_id)
-    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "STOP")
+    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "STOP", actor=op.username)
     return _op_response(db, dep, op_row, dedup)
 
 
@@ -147,7 +151,7 @@ def restart_app(
     """Phase 5: queue a RESTART for the deployment's managed container."""
     dep = svc._get_deployment_or_404(db, deployment_id)
     _require_docker_enabled(db, dep.host_id)
-    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "RESTART")
+    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "RESTART", actor=op.username)
     return _op_response(db, dep, op_row, dedup)
 
 
@@ -167,16 +171,16 @@ def remove_app(
     """
     dep = svc._get_deployment_or_404(db, deployment_id)
     _require_docker_enabled(db, dep.host_id)
-    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "REMOVE")
+    dep, op_row, dedup = svc.create_lifecycle_operation(db, deployment_id, "REMOVE", actor=op.username)
     return _op_response(db, dep, op_row, dedup)
 
 
-@router.get("/applications/{deployment_id}/container-state", response_model=ContainerStateResponse)
+@router.api_route("/applications/{deployment_id}/container-state", methods=["GET", "HEAD"], response_model=ContainerStateResponse)
 def container_state(deployment_id: str, db: Session = Depends(get_db)) -> ContainerStateResponse:
     return ContainerStateResponse(**svc.get_container_state(db, deployment_id))
 
 
-@router.get("/operations/{operation_id}", response_model=OperationOut)
+@router.api_route("/operations/{operation_id}", methods=["GET", "HEAD"], response_model=OperationOut)
 def read_operation(operation_id: str, db: Session = Depends(get_db)) -> OperationOut:
     return svc._op_out(svc.get_operation(db, operation_id))
 
@@ -184,7 +188,7 @@ def read_operation(operation_id: str, db: Session = Depends(get_db)) -> Operatio
 # ------------------------------------------------- Phase 5 (FR-08): history
 
 
-@router.get("/operations", response_model=OperationListResponse)
+@router.api_route("/operations", methods=["GET", "HEAD"], response_model=OperationListResponse)
 def list_operations(
     host_id: str | None = Query(default=None, max_length=36),
     status: str | None = Query(default=None, max_length=16),
@@ -231,14 +235,21 @@ def list_operations(
     return OperationListResponse(operations=items, count=len(items), total=total, offset=offset)
 
 
-@router.get("/operations/{operation_id}/events", response_model=OperationEventsResponse)
-def read_operation_events(operation_id: str, db: Session = Depends(get_db)) -> OperationEventsResponse:
+@router.api_route("/operations/{operation_id}/events", methods=["GET", "HEAD"], response_model=OperationEventsResponse)
+def read_operation_events(
+    operation_id: str,
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> OperationEventsResponse:
     """Append-only event log for one operation (id ASC = causal order)."""
     svc.get_operation(db, operation_id)  # 404 when unknown
     rows = db.scalars(
         select(OperationEvent)
         .where(OperationEvent.operation_id == operation_id)
         .order_by(OperationEvent.id.asc())
+        .limit(limit)
+        .offset(offset)
     ).all()
     return OperationEventsResponse(
         operation_id=operation_id,

@@ -9,7 +9,7 @@ from nimbusops_agent.client import AuthError, Sender
 def _make(responder, **kw) -> Sender:
     """Sender wired to a mock transport (no network)."""
     defaults = dict(
-        server_url="http://test",
+        server_url="https://test",
         host_id="h1",
         agent_token="tok",
         sleep_fn=lambda _s: None,  # No waiting in tests.

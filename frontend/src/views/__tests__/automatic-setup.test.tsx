@@ -168,7 +168,7 @@ it('recovers a persisted confirmation after refresh without dispatching again', 
     reason_code: null, reconciliation_required: true, retry_allowed: false, events: []});
   render(<AutomaticSetup />);
   expect(await screen.findByText('Job: recovered')).toBeInTheDocument();
-  expect(recover).toHaveBeenCalledWith('stable-key');
+  expect(recover).toHaveBeenCalledWith('stable-key', { signal: expect.any(AbortSignal) });
   expect(confirm).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', {name: /add another/i})).not.toBeInTheDocument();
 });

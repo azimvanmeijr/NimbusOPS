@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { provisioning, type SetupJobSummary } from '../api/provisioning';
+import { ApiFailure } from '../api/client';
 import { formatTimestamp } from '../lib/format';
 import { Button } from '../ui/Button';
 
@@ -10,21 +11,25 @@ export default function SetupHistory({onSelect}: {onSelect: (id: string) => void
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const generation = useRef(0);
+  const loadController = useRef<AbortController | null>(null);
   async function load(offset = 0) {
     const version = ++generation.current;
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
     setLoading(true); setError('');
     try {
-      const result = await provisioning.jobs(offset);
+      const result = await provisioning.jobs(offset, { signal: controller.signal });
       if (version !== generation.current) return;
       setJobs(previous => offset ? [...previous, ...result.jobs] : result.jobs);
       setTotal(result.total);
-    } catch {
-      if (version === generation.current) setError('Job history unavailable. Previously shown rows may be stale; refresh to recover.');
+    } catch (err) {
+      if (version === generation.current && !(err instanceof ApiFailure && err.code === 'REQUEST_ABORTED')) setError('Job history unavailable. Previously shown rows may be stale; refresh to recover.');
     } finally {
       if (version === generation.current) setLoading(false);
     }
   }
-  useEffect(() => { void load(); return () => { generation.current++; }; }, []);
+  useEffect(() => { void load(); return () => { generation.current++; loadController.current?.abort(); }; }, []);
   return <section aria-label="Setup job history" className="space-y-3">
     <h3 className="text-lg font-semibold">Previous setup jobs</h3>
     <p>Read-only history for your operator account. Automatic Setup is NOT ACCEPTED for real provisioning until a separate acceptance succeeds.</p>

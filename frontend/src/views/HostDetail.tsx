@@ -4,7 +4,7 @@
  * All values come from the API; missing → "—".
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiFailure } from "../api/client";
 import type { Host, HostEventOut, HostMetricsResponse } from "../api/types";
@@ -26,13 +26,18 @@ export default function HostDetail({ view = "overview" }: { view?: "overview" | 
   const [error, setError] = useState<ApiFailure | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const loadController = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    const signal = controller.signal;
     setError(null);
     try {
       const [h, m, evRes] = await Promise.all([
-        api.getHost(hostId),
-        api.getHostMetrics(hostId, 60),
-        api.listHostEvents(hostId, 50).then((result) => {
+        api.getHost(hostId, { signal }),
+        api.getHostMetrics(hostId, 60, { signal }),
+        api.listHostEvents(hostId, 50, { signal }).then((result) => {
           setEventsError(null);
           return result;
         }).catch((err) => {
@@ -40,20 +45,25 @@ export default function HostDetail({ view = "overview" }: { view?: "overview" | 
           return { events: [], count: 0 };
         }),
       ]);
+      if (signal.aborted) return;
       setHost(h);
       setHistory(m);
       setEvents(evRes.events || []);
     } catch (err) {
+      if (err instanceof ApiFailure && err.code === "REQUEST_ABORTED") return;
       setError(err as ApiFailure);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [hostId]);
 
   useEffect(() => {
     void load();
     const id = window.setInterval(() => void load(), 30_000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      loadController.current?.abort();
+    };
   }, [load]);
 
   if (loading && !host) return <LoadingPanel label="Loading host" />;

@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import { api } from "../api/client";
 import type { HealthResponse } from "../api/types";
 import { formatTimestamp } from "../lib/format";
-import { displayBuild } from "../lib/buildInfo";
+import { displayBuild, frontendVersion } from "../lib/buildInfo";
 import { NimbusMark, CloudBackdrop } from "./CloudMotif";
 import { Sidebar } from "./Sidebar";
 import { useSession } from '../auth/Session';
@@ -36,9 +36,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    let controller: AbortController | null = null;
     const check = async () => {
+      controller?.abort();
+      controller = new AbortController();
       try {
-        const h = await api.health();
+        const h = await api.health({ signal: controller.signal });
         if (!alive) return;
         setHealth(h);
         // RC2 F12: "reachable" is not "healthy". A degraded dependency keeps
@@ -54,12 +57,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const id = window.setInterval(check, 10_000);
     return () => {
       alive = false;
+      controller?.abort();
       window.clearInterval(id);
     };
   }, []);
 
   return (
     <div className="console-layout">
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <Sidebar />
       <div className="min-w-0 flex min-h-screen flex-col">
       <CloudBackdrop />
@@ -127,10 +132,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="relative z-[1] flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 py-6">{children}</main>
+      <main id="main-content" tabIndex={-1} className="relative z-[1] flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 py-6">{children}</main>
       <footer className="relative z-[1] border-t border-border-strong bg-surface-1/80 text-xs text-ink-400 backdrop-blur">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 h-10 flex items-center justify-between">
-          <span>NimbusOps — infrastructure console</span>
+          <span>NimbusOps — infrastructure console · frontend v{frontendVersion}</span>
           <span>Timestamps in UTC (WIB in parentheses)</span>
         </div>
       </footer>

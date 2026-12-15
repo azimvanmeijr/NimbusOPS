@@ -14,7 +14,7 @@ import { useSession } from "../auth/Session";
 import { CopyField } from "../ui/CopyField";
 import { Button } from "../ui/Button";
 import { formatTimestamp } from "../lib/format";
-import { displayBuild } from "../lib/buildInfo";
+import { displayBuild, frontendVersion } from "../lib/buildInfo";
 
 const UNIT_PATHS = [
   { label: "API unit example", value: "deploy/examples/systemd/nimbusops-api.service.example" },
@@ -191,7 +191,8 @@ export default function Settings() {
         <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
           <Fact label="Status" value={health?.status ?? "unknown"} />
           <Fact label="Database" value={health?.database ?? readiness?.database ?? "unknown"} />
-          <Fact label="Version" value={health?.version ?? readiness?.version ?? "unknown"} />
+          <Fact label="API version" value={health?.version ?? readiness?.version ?? "unknown"} />
+          <Fact label="Frontend version" value={frontendVersion} />
           <Fact label="Build" value={displayBuild(health?.build, health?.branch)} />
           <Fact label="Probe latency" value={latencyMs !== null ? `${latencyMs} ms` : "unknown"} />
           <Fact label="Last check" value={checkedAt ? formatTimestamp(checkedAt) : "never"} />

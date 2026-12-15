@@ -6,7 +6,7 @@
  * application stopped, application running, unknown result.
  */
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiFailure } from "../api/client";
 import { useAdmin, useSession } from '../auth/Session';
 import type {
@@ -19,6 +19,7 @@ import { EmptyPanel, ErrorPanel, LoadingPanel } from "../components/StatePanels"
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { formatTimestamp } from "../lib/format";
+import { safeHttpUrl } from "../lib/safeUrl";
 
 const TERMINAL: Operation["status"][] = ["SUCCEEDED", "FAILED", "UNKNOWN"];
 
@@ -57,6 +58,14 @@ function updateAdmission(key: string, patch: Partial<Admission>, persist = false
   }
   admissions.set(key, record);
   admissionListeners.forEach(notify => notify());
+}
+// Logout/session-expiry drops the in-memory admission mirror as well as
+// sessionStorage, so operation references never cross operators.
+if (typeof window !== "undefined") {
+  window.addEventListener("nimbusops:session-cleared", () => {
+    admissions.clear();
+    admissionListeners.forEach(notify => notify());
+  });
 }
 function subscribeAdmissions(notify: () => void) {
   admissionListeners.add(notify);
@@ -110,10 +119,11 @@ function useAdmittedOperation(scope: string, onTerminal: () => void, observeOnly
     if (!id || !storageKey || observeOnly) return;
     let alive = true;
     let timer: number | undefined;
+    const controller = new AbortController();
     const check = async () => {
       setChecking(true);
       try {
-        const next = await api.getOperation(id);
+        const next = await api.getOperation(id, { signal: controller.signal });
         if (!alive) return;
         updateAdmission(storageKey, { operation: next });
         setError(null);
@@ -122,7 +132,7 @@ function useAdmittedOperation(scope: string, onTerminal: () => void, observeOnly
           return;
         }
       } catch (err) {
-        if (!alive) return;
+        if (!alive || (err instanceof ApiFailure && err.code === "REQUEST_ABORTED")) return;
         setError(err instanceof ApiFailure ? err.message : "Operation lookup failed");
       } finally {
         if (alive) setChecking(false);
@@ -132,6 +142,7 @@ function useAdmittedOperation(scope: string, onTerminal: () => void, observeOnly
     void check();
     return () => {
       alive = false;
+      controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [id, storageKey, revision, onTerminal, observeOnly]);
@@ -154,6 +165,30 @@ function AdmissionNotice({ tracking }: { tracking: ReturnType<typeof useAdmitted
         {tracking.checking ? "Checking operation…" : "Recheck operation (read-only)"}
       </button>
     </div>
+  );
+}
+
+/** Agent/API-supplied URL: only http(s) becomes a link; anything else is inert text. */
+function SafeExternalUrl({ value, className, onBlockedClick }: { value: unknown; className?: string; onBlockedClick?: () => void }) {
+  const safe = safeHttpUrl(value);
+  if (!safe) {
+    return (
+      <span className={className} title="Blocked: unsupported or unsafe URL scheme">
+        {typeof value === "string" && value ? value : "—"}
+        {typeof value === "string" && value ? " (blocked: unsupported URL scheme)" : ""}
+      </span>
+    );
+  }
+  return (
+    <a
+      href={safe}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+      onClick={onBlockedClick ? (e) => { e.preventDefault(); onBlockedClick(); } : undefined}
+    >
+      {safe}
+    </a>
   );
 }
 
@@ -278,22 +313,20 @@ function AppRow({ app, onAction }: { app: ManagedApp; onAction: () => void }) {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-ink-400">Probe URL:</span>
-        <a
-          href={app.probe_url}
-          target="_blank"
-          rel="noreferrer"
+        <span className="text-ink-400">Access URL:</span>
+        <SafeExternalUrl
+          value={app.app_url}
           className="font-mono text-sky-800 hover:underline"
-          onClick={(e) => {
-            // Only offer a link when the app is actually reported running.
-            if (app.container_state !== "RUNNING" || app.http_ok === false) {
-              e.preventDefault();
-              setError("Application is not reported running; URL may not respond.");
-            }
-          }}
-        >
-          {app.probe_url}
-        </a>
+          onBlockedClick={app.container_state !== "RUNNING" || app.http_ok === false
+            ? () => setError("Application is not reported running; URL may not respond.")
+            : undefined}
+        />
+        {app.probe_url && app.probe_url !== app.app_url && (
+          <>
+            <span className="text-ink-400">Probe URL:</span>
+            <SafeExternalUrl value={app.probe_url} className="font-mono text-sky-800 hover:underline" />
+          </>
+        )}
         {app.reported_at && (
           <span className="text-ink-400">reported {formatTimestamp(app.reported_at)}</span>
         )}
@@ -405,10 +438,15 @@ export default function Applications({ selectedHostId }: { selectedHostId?: stri
   const [deploying, setDeploying] = useState(false);
   const [deployError, setDeployError] = useState<string | null>(null);
 
+  const loadController = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    const signal = controller.signal;
     setError(null);
     try {
-      const [t, a, h] = await Promise.all([api.listTemplates(), api.listApplications(), api.listHosts()]);
+      const [t, a, h] = await Promise.all([api.listTemplates({ signal }), api.listApplications({ signal }), api.listHosts({ signal })]);
       setTemplates(t);
       const keys = t.templates.map((item) => item.key);
       setTemplateKey((current) => keys.includes(current) ? current : (keys[0] ?? ""));
@@ -419,9 +457,10 @@ export default function Applications({ selectedHostId }: { selectedHostId?: stri
         setHostId((firstOnline ?? h.hosts[0]).id);
       }
     } catch (err) {
+      if (err instanceof ApiFailure && err.code === "REQUEST_ABORTED") return;
       setError(err as ApiFailure);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [hostId]);
 
@@ -431,7 +470,10 @@ export default function Applications({ selectedHostId }: { selectedHostId?: stri
   useEffect(() => {
     load();
     const id = window.setInterval(load, 15_000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      loadController.current?.abort();
+    };
   }, [load]);
 
   const deployAction = async () => {
@@ -559,9 +601,7 @@ export default function Applications({ selectedHostId }: { selectedHostId?: stri
                 {typeof activeOp.result?.app_url === "string" && (
                   <>
                     {" "}
-                    <a href={activeOp.result.app_url as string} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline">
-                      {activeOp.result.app_url}
-                    </a>
+                    <SafeExternalUrl value={activeOp.result.app_url} className="text-sky-300 hover:underline" />
                   </>
                 )}
               </p>

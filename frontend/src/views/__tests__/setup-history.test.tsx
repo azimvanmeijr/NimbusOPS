@@ -36,7 +36,7 @@ it('pages older jobs and refreshes without duplicating rows', async () => {
   render(<SetupHistory onSelect={() => {}} />);
   fireEvent.click(await screen.findByRole('button', {name: 'Load older setup jobs'}));
   expect(await screen.findByText('State: COMPLETED (SUCCEEDED)')).toBeInTheDocument();
-  expect(load).toHaveBeenLastCalledWith(1);
+  expect(load).toHaveBeenLastCalledWith(1, { signal: expect.any(AbortSignal) });
   fireEvent.click(screen.getByRole('button', {name: 'Refresh job history'}));
   await screen.findByRole('button', {name: 'Inspect fixture-job'});
   expect(screen.queryByRole('button', {name: 'Inspect older-job'})).not.toBeInTheDocument();

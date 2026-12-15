@@ -26,19 +26,22 @@ def test_release_pins_and_sources_match():
             assert bundle.extractfile(
                 f"nimbusops_agent/{source.name}"
             ).read() == source.read_bytes().replace(b"\r\n", b"\n")
-    old = (
-        root
-        / "frontend/public/releases/nimbusops-agent-1.0.0rc2-dualmode1-ubuntu24.04-amd64.tar.gz"
-    )
-    assert (
-        hashlib.sha256(old.read_bytes()).hexdigest()
-        == "8f0a715761aff04920201409c95d648450329d68acb1e41a616c5e131637d7d9"
+    # Audit cleanup: superseded historical tarballs (dualmode1/2 and older)
+    # are no longer published unauthenticated from frontend/public. Only the
+    # previous pinned release (audit3, kept immutable for rollback) and the
+    # active pinned release remain.
+    releases = root / "frontend/public/releases"
+    assert sorted(path.name for path in releases.glob("*.tar.gz")) == sorted(
+        [
+            "nimbusops-agent-1.0.0rc2-audit3-ubuntu24.04-amd64.tar.gz",
+            AGENT_RELEASE,
+        ]
     )
     previous = (
-        root
-        / "frontend/public/releases/nimbusops-agent-1.0.0rc2-dualmode2-ubuntu24.04-amd64.tar.gz"
+        releases
+        / "nimbusops-agent-1.0.0rc2-audit3-ubuntu24.04-amd64.tar.gz"
     )
     assert (
         hashlib.sha256(previous.read_bytes()).hexdigest()
-        == "cf2bced62d522473af86dd623458835711957dec25d8ab8c0aac501616a3f2c1"
+        == "b89f606b341738fa3b14da0a469b8edd39f0d2e3b31d4a1cfbff76f628a8ceb6"
     )

@@ -18,19 +18,24 @@ export function ServerList() {
 
   useEffect(() => {
     let alive = true;
-    const load = () =>
+    let controller: AbortController | null = null;
+    const load = () => {
+      controller?.abort();
+      controller = new AbortController();
       api
-        .listHosts()
+        .listHosts({ signal: controller.signal })
         .then((data) => {
           if (alive) setReal(data?.hosts ?? []);
         })
         .catch(() => {
           // Sidebar list is supplementary; Servers page reports the failure.
         });
+    };
     load();
     const timer = window.setInterval(load, 30_000);
     return () => {
       alive = false;
+      controller?.abort();
       window.clearInterval(timer);
     };
   }, []);

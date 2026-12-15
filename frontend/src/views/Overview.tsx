@@ -9,7 +9,7 @@
  * nothing needs attention.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiFailure } from "../api/client";
 import type {
@@ -73,16 +73,22 @@ export default function Overview() {
   const [loading, setLoading] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
 
+  const loadController = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    const signal = controller.signal;
     setLoading(true);
     setError(null);
 
     const [hostsResult, tokensResult, opsResult, healthResult] = await Promise.allSettled([
-      api.listHosts(),
-      api.listBootstrapTokens({ limit: 50 }),
-      api.listOperations({ limit: 5 }),
-      api.health(),
+      api.listHosts({ signal }),
+      api.listBootstrapTokens({ limit: 50 }, { signal }),
+      api.listOperations({ limit: 5 }, { signal }),
+      api.health({ signal }),
     ]);
+    if (signal.aborted) return;
 
     if (hostsResult.status === "fulfilled") {
       setHosts(hostsResult.value);
@@ -115,7 +121,10 @@ export default function Overview() {
   useEffect(() => {
     load();
     const id = window.setInterval(load, 30_000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      loadController.current?.abort();
+    };
   }, [load]);
 
   const hostList = useMemo(() => hosts?.hosts ?? [], [hosts]);

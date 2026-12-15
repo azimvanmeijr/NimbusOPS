@@ -225,6 +225,15 @@ export interface HostInventory {
   received_at: string;
   age_seconds: number | null;
   containers: { id: string; names: string; image: string; state: string; managed: boolean; deployment_id: string | null }[];
+  /**
+   * Optional completeness contract (defensive: older backends omit these).
+   * When present the UI must say the list is partial instead of implying
+   * it is the host's full container set.
+   */
+  incomplete?: boolean;
+  truncated?: boolean;
+  managed_only?: boolean;
+  total_containers?: number | null;
 }
 
 export type OnboardingState = "WAITING" | "CONSUMED" | "EXPIRED" | "REVOKED";

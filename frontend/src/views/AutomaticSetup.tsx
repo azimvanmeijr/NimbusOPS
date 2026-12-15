@@ -68,28 +68,33 @@ export default function AutomaticSetup() {
   useEffect(() => {
     if (!intent || jobId) return;
     let active = true;
-    provisioning.recover(intent.key).then(result => {
+    const controller = new AbortController();
+    provisioning.recover(intent.key, { signal: controller.signal }).then(result => {
       if (active) acceptJob(result.id);
-    }).catch(() => { if (active) setError('Confirmation outcome unavailable. Recover or resend the same confirmation; do not start another installation.'); });
-    return () => { active = false; };
+    }).catch((err) => { if (active && !(err instanceof ApiFailure && err.code === 'REQUEST_ABORTED')) setError('Confirmation outcome unavailable. Recover or resend the same confirmation; do not start another installation.'); });
+    return () => { active = false; controller.abort(); };
   }, [intent, jobId]);
   useEffect(() => {
     let active = true;
-    provisioning.targets().then(data => { if (active) { setTargets(data.targets); setLoaded(true); } })
-      .catch(() => { if (active) setError('Unable to load authorized targets.'); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    provisioning.targets({ signal: controller.signal }).then(data => { if (active) { setTargets(data.targets); setLoaded(true); } })
+      .catch((err) => { if (active && !(err instanceof ApiFailure && err.code === 'REQUEST_ABORTED')) setError('Unable to load authorized targets.'); });
+    return () => { active = false; controller.abort(); };
   }, []);
   useEffect(() => {
     if (!jobId) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController | null = null;
     const poll = async () => {
+      controller?.abort();
+      controller = new AbortController();
       try {
-        const next = await provisioning.job(jobId);
+        const next = await provisioning.job(jobId, { signal: controller.signal });
         if (!active) return;
         setJob(next); setError(''); setMissing(false);
         if (!['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(next.state)) timer = setTimeout(poll, 3000);
-      } catch (error) { if (active) {
+      } catch (error) { if (active && !(error instanceof ApiFailure && error.code === 'REQUEST_ABORTED')) {
         setJob(null);
         setError('Progress unavailable. Installation is not retried automatically.');
         if (error instanceof ApiFailure && [403, 404].includes(error.status ?? 0)) setMissing(true);
@@ -97,7 +102,7 @@ export default function AutomaticSetup() {
       } }
     };
     void poll();
-    return () => { active = false; clearTimeout(timer); };
+    return () => { active = false; controller?.abort(); clearTimeout(timer); };
   }, [jobId, detailRefresh]);
   async function removeSelected() {
     const target = targets.find(item => item.id === selected);

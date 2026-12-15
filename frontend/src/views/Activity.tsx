@@ -18,11 +18,15 @@ export default function Activity({ hostId }: { hostId?: string }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [statusCounts, setStatusCounts] = useState<Partial<Record<StatusFilter, number>>>({});
   const requestVersion = useRef(0);
+  const loadController = useRef<AbortController | null>(null);
 
   const load = useCallback(
     (offset = 0) => {
       const append = offset > 0;
       const version = ++requestVersion.current;
+      loadController.current?.abort();
+      const controller = new AbortController();
+      loadController.current = controller;
       if (append) setLoadingMore(true);
       else { setLoading(true); setLoadingMore(false); }
       // RC2 F10: filtering and windowing are server-side, so a filter can never
@@ -33,14 +37,14 @@ export default function Activity({ hostId }: { hostId?: string }) {
           ...(statusFilter === "ALL" ? {} : { status: statusFilter }),
           limit: PAGE_SIZE,
           offset,
-        })
+        }, { signal: controller.signal })
         .then((data) => {
           if (version !== requestVersion.current) return;
           setOps((current) => (append ? [...current, ...data.operations] : data.operations));
           setTotal(data.total);
           setError("");
         })
-        .catch((err) => { if (version === requestVersion.current) setError(err.message); })
+        .catch((err) => { if (version === requestVersion.current && err?.code !== "REQUEST_ABORTED") setError(err.message); })
         .finally(() => {
           if (version !== requestVersion.current) return;
           if (append) setLoadingMore(false);
@@ -52,7 +56,7 @@ export default function Activity({ hostId }: { hostId?: string }) {
 
   useEffect(() => {
     load(0);
-    return () => { requestVersion.current += 1; };
+    return () => { requestVersion.current += 1; loadController.current?.abort(); };
   }, [load]);
 
   // Pill counts come from the server (limit=1 reads only the total), one
@@ -60,13 +64,14 @@ export default function Activity({ hostId }: { hostId?: string }) {
   // without a number; a count is never guessed or zero-filled.
   useEffect(() => {
     let alive = true;
+    const controller = new AbortController();
     void Promise.allSettled(
       STATUSES.map(async (s) => {
         const data = await api.listOperations({
           ...(hostId ? { host_id: hostId } : {}),
           ...(s === "ALL" ? {} : { status: s }),
           limit: 1,
-        });
+        }, { signal: controller.signal });
         return [s, data.total] as const;
       }),
     ).then((results) => {
@@ -77,7 +82,7 @@ export default function Activity({ hostId }: { hostId?: string }) {
       }
       setStatusCounts(next);
     });
-    return () => { alive = false; };
+    return () => { alive = false; controller.abort(); };
   }, [hostId]);
 
   return (

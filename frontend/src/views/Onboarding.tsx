@@ -59,6 +59,7 @@ export function ManualOnboarding() {
   const [polling, setPolling] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
   const verificationInFlight = useRef(false);
+  const verificationController = useRef<AbortController | null>(null);
 
   // Clear in-memory token on unmount for security
   useEffect(() => {
@@ -71,11 +72,13 @@ export function ManualOnboarding() {
   const checkStatus = useCallback(async (isCurrent: () => boolean = () => true) => {
       if (!tokenData || verificationInFlight.current) return;
       verificationInFlight.current = true;
+      const controller = new AbortController();
+      verificationController.current = controller;
       try {
         setPolling(true);
         const [tokenRes, hostRes] = await Promise.all([
-          api.listBootstrapTokens({ limit: 50 }),
-          api.listHosts(),
+          api.listBootstrapTokens({ limit: 50 }, { signal: controller.signal }),
+          api.listHosts({ signal: controller.signal }),
         ]);
         if (!isCurrent()) return;
 
@@ -113,6 +116,7 @@ export function ManualOnboarding() {
 
     return () => {
       mounted = false;
+      verificationController.current?.abort();
       clearInterval(timer);
     };
   }, [step, tokenData, checkStatus]);
@@ -380,7 +384,7 @@ export function ManualOnboarding() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label
-              className={`flex cursor-pointer flex-col justify-between rounded-lg border p-4 transition-colors ${
+              className={`flex cursor-pointer flex-col justify-between rounded-lg border p-4 transition-colors focus-within:ring-2 focus-within:ring-sky-700 ${
                 mode === "telemetry-only"
                   ? "border-sky-500 bg-sky-50 shadow-sm"
                   : "border-border-strong bg-surface-1 hover:border-sky-500"
@@ -408,7 +412,7 @@ export function ManualOnboarding() {
             </label>
 
             <label
-              className={`flex cursor-pointer flex-col justify-between rounded-lg border p-4 transition-colors ${
+              className={`flex cursor-pointer flex-col justify-between rounded-lg border p-4 transition-colors focus-within:ring-2 focus-within:ring-sky-700 ${
                 mode === "executor"
                   ? "border-sky-500 bg-sky-50 shadow-sm"
                   : "border-border-strong bg-surface-1 hover:border-sky-500"
@@ -542,6 +546,7 @@ export function ManualOnboarding() {
                 Step B: Start Agent Service
               </h3>
               <Tabs
+                ariaLabel="Start agent service options"
                 defaultTab="systemd"
                 tabs={[
                   {

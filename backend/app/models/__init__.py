@@ -298,6 +298,12 @@ class InventorySnapshot(Base):
     # than the backend stores (or flagged its own snapshot incomplete).
     incomplete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     reported_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Frontend completeness contract (see schemas.InventoryPayload):
+    # truncated/managed_only/total_containers travel with the snapshot so
+    # the UI can label partial, managed-only inventories honestly.
+    truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    managed_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    total_containers: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 # ------------------------------------------------------------------ Sprint 5

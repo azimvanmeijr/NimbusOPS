@@ -6,7 +6,7 @@ The dashboard brings host health, telemetry, application lifecycle actions, and 
 
 ## Project status
 
-**Release candidate: `v1.0.0-rc2` — not release-ready.** The current [RC2 final verdict](docs/RC2_FINAL_VERDICT.md) is **NOT GO**. The implementation and automated checks do not replace the remaining real-Docker runtime acceptance, multi-host soak, and incident-closure evidence.
+**Release candidate: `v1.0.0-rc2` — not release-ready.** The current [RC2 final verdict](docs/RC2_FINAL_VERDICT.md) is **NOT GO**. The audit-integration pass hardened enrollment/auth defaults, read authentication, agent HTTP policy, inventory/degraded honesty signals, dependencies (fastapi 0.133.1 / starlette 1.3.1, react-router 7 / vite 7 / vitest 4), and added a hardened backend `Dockerfile`/`docker-compose.yml`, backup tooling, Dependabot + dependency-audit CI, and the audit5 agent bundle — but the multi-host soak (≥60 min), Ubuntu 24.04 amd64 acceptance, systemd validation, and incident-closure gates remain open ([checklist](docs/SOAK_AND_INCIDENT_CHECKLIST.md)).
 
 Features for monitoring, deployment operations, operator authentication, and secure host enrollment are implemented across Phases 1–3B. Their implementation status should not be read as production or release certification. See the [verification records](docs/README.md#verification-and-release) for evidence and outstanding gates.
 
@@ -16,7 +16,8 @@ Features for monitoring, deployment operations, operator authentication, and sec
 - Shows host connectivity states, including online, stale, offline, and revoked.
 - Provides operator sessions with ADMIN and VIEWER roles.
 - Uses single-use bootstrap tokens for secure host enrollment and re-enrollment.
-- Deploys approved application templates and tracks operation IDs, results, errors, and unknown outcomes.
+- Deploys five approved, digest-pinned application templates (loopback ports 18080–18084) and tracks operation IDs, results, errors, degraded (probe-unverified) successes, and unknown outcomes.
+- Reports managed-only Docker inventory with explicit completeness flags (`incomplete`/`truncated`/`managed_only`/`total_containers`).
 - Keeps lifecycle operations constrained to NimbusOps-managed Docker resources.
 
 ## Architecture
@@ -44,13 +45,13 @@ The host agent initiates authenticated requests to the control plane for enrollm
 
 ## Get started
 
-Use the [local development guide](docs/DEVELOPMENT.md) for prerequisites, environment configuration, and setup instructions for the control plane, dashboard, and host agent.
+Use the [local development guide](docs/DEVELOPMENT.md) for prerequisites, environment configuration, and setup instructions for the control plane, dashboard, and host agent. For deployment, see the hardened `Dockerfile`/`docker-compose.yml` (API on loopback behind a TLS reverse proxy), [backup/restore](docs/BACKUP_RESTORE.md), and the [environment reference](docs/ENV_REFERENCE.md).
 
 Docker Engine is required to validate real deployment and lifecycle behavior. It is not a substitute for the isolated-host and multi-host acceptance gates documented in the release records.
 
 ## Quality checks
 
-The GitHub Actions workflow runs backend and agent tests, frontend tests, and a frontend type-check/build on pull requests and pushes to `main`.
+The GitHub Actions workflow runs backend and agent tests, a backend-only install guard, frontend tests, a frontend type-check/build, a dependency audit (pip-audit + `npm audit --audit-level=high`), and the p0 always-on Python tests on pull requests and pushes to `main`. Dependabot watches pip, npm, and GitHub Actions weekly.
 
 ```bash
 # From the repository root

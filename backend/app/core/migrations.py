@@ -130,6 +130,9 @@ _EXTRA_COLUMNS = [
     ("operator_sessions", "last_seen_at", "TIMESTAMP", None),
     ("inventory_snapshots", "incomplete", "BOOLEAN", "0"),
     ("inventory_snapshots", "reported_count", "INTEGER", "0"),
+    ("inventory_snapshots", "truncated", "BOOLEAN", "0"),
+    ("inventory_snapshots", "managed_only", "BOOLEAN", "0"),
+    ("inventory_snapshots", "total_containers", "INTEGER", "0"),
 ]
 
 # Unique indexes whose absence (legacy duplicates) degrades readiness.

@@ -250,6 +250,11 @@ function AppStateBadge({ app }: { app: ManagedApp }) {
         )}
       </span>
       {typeof app.http_status === "number" && <span className="text-ink-300">HTTP status: {app.http_status}</span>}
+      {(app.degraded || app.last_operation?.degraded || app.last_operation?.result?.degraded === true) && (
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800" role="status">
+          Degraded — HTTP probe never returned 200
+        </span>
+      )}
     </div>
   );
 }
@@ -604,6 +609,11 @@ export default function Applications({ selectedHostId }: { selectedHostId?: stri
                     <SafeExternalUrl value={activeOp.result.app_url} className="text-sky-300 hover:underline" />
                   </>
                 )}
+              </p>
+            )}
+            {(activeOp.degraded || activeOp.result?.degraded === true) && (
+              <p className="mt-1 text-xs text-amber-400" role="status" data-testid="op-degraded">
+                Degraded: the container started but its HTTP probe never returned 200. Do not treat this as a clean success.
               </p>
             )}
             {activeOp.status === "FAILED" && (

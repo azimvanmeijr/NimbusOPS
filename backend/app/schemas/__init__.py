@@ -86,6 +86,14 @@ class InventoryPayload(BaseModel):
     containers: list[InventoryContainer] = Field(max_length=500)
     observed_at: datetime
     incomplete: bool = False
+    # Completeness contract shared with the agent result and the frontend
+    # (HostInventory): truncated/managed_only/total_containers. The agent
+    # reports its seen-row count as total_seen; both spellings are accepted
+    # on ingest and normalised to total_containers on read.
+    truncated: bool = False
+    managed_only: bool = False
+    total_containers: int | None = Field(default=None, ge=0)
+    total_seen: int | None = Field(default=None, ge=0)
 
 
 class HeartbeatResponse(BaseModel):
@@ -299,6 +307,10 @@ class OperationOut(BaseModel):
     updated_at: datetime
     completed_at: datetime | None
     result: dict | None = None
+    # True when the agent finished but its HTTP probe never saw 200
+    # (result.degraded). Surfaced explicitly so a SUCCEEDED-but-degraded
+    # deploy is never rendered as a clean success.
+    degraded: bool = False
     error_code: str | None = None
     error_message: str | None = None
 
@@ -356,6 +368,7 @@ class ManagedAppOut(BaseModel):
     http_ok: bool | None
     http_status: int | None = None
     reported_at: datetime | None
+    degraded: bool = False
 
 
 class ManagedAppListResponse(BaseModel):
@@ -370,6 +383,7 @@ class ContainerStateResponse(BaseModel):
     http_ok: bool | None
     http_status: int | None = None
     reported_at: datetime | None
+    degraded: bool = False
     container_name: str
     app_url: str
     probe_url: str

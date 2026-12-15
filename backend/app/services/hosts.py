@@ -405,7 +405,21 @@ def record_inventory(db: Session, host_id: str, payload) -> None:
     reported = len(containers)
     ordered = sorted(containers, key=lambda c: not c.managed)
     stored = ordered[:MAX_STORED_INVENTORY_CONTAINERS]
-    incomplete = bool(getattr(payload, "incomplete", False)) or reported > len(stored)
+    # Normalise the agent/frontend completeness contract: the agent sends
+    # truncated/managed_only/total_seen, the frontend reads
+    # truncated/managed_only/total_containers. total_containers is the
+    # agent-seen total (never less than what was reported/stored).
+    agent_total = getattr(payload, "total_containers", None)
+    if agent_total is None:
+        agent_total = getattr(payload, "total_seen", None)
+    total_containers = max(int(agent_total or 0), reported)
+    truncated = bool(getattr(payload, "truncated", False)) or reported > len(stored)
+    managed_only = bool(getattr(payload, "managed_only", False))
+    incomplete = (
+        bool(getattr(payload, "incomplete", False))
+        or truncated
+        or total_containers > len(stored)
+    )
     containers_json = _json.dumps([c.model_dump(mode="json") for c in stored])
     row = db.scalar(select(InventorySnapshot).where(InventorySnapshot.host_id == host_id))
     now = datetime.now(timezone.utc)
@@ -417,6 +431,9 @@ def record_inventory(db: Session, host_id: str, payload) -> None:
             containers_json=containers_json,
             incomplete=incomplete,
             reported_count=reported,
+            truncated=truncated,
+            managed_only=managed_only,
+            total_containers=total_containers,
         ))
     else:
         row.observed_at = payload.observed_at
@@ -424,6 +441,9 @@ def record_inventory(db: Session, host_id: str, payload) -> None:
         row.containers_json = containers_json
         row.incomplete = incomplete
         row.reported_count = reported
+        row.truncated = truncated
+        row.managed_only = managed_only
+        row.total_containers = total_containers
     db.commit()
 
 
@@ -443,6 +463,13 @@ def get_inventory(db: Session, host_id: str) -> dict | None:
         "host_id": row.host_id,
         "containers": containers,
         "incomplete": bool(getattr(row, "incomplete", False)),
+        "truncated": bool(getattr(row, "truncated", False)),
+        "managed_only": bool(getattr(row, "managed_only", False)),
+        "total_containers": int(
+            getattr(row, "total_containers", 0)
+            or getattr(row, "reported_count", 0)
+            or len(containers)
+        ),
         "reported_count": int(getattr(row, "reported_count", 0) or len(containers)),
         "stored_count": len(containers),
         "observed_at": row.observed_at,

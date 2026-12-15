@@ -112,6 +112,8 @@ export interface Operation {
   updated_at: string;
   completed_at: string | null;
   result: Record<string, unknown> | null;
+  /** SUCCEEDED but the agent HTTP probe never saw 200 — not a clean success. */
+  degraded?: boolean;
   error_code: string | null;
   error_message: string | null;
 }
@@ -149,6 +151,7 @@ export interface ManagedApp {
   http_ok: boolean | null;
   http_status?: number | null;
   reported_at: string | null;
+  degraded?: boolean;
 }
 
 export interface ManagedAppListResponse {
@@ -162,6 +165,7 @@ export interface ContainerStateResponse {
   http_ok: boolean | null;
   http_status?: number | null;
   reported_at: string | null;
+  degraded?: boolean;
   container_name: string;
   app_url: string;
   probe_url: string;

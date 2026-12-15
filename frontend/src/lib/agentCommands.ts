@@ -5,8 +5,8 @@ export interface InstallCommands {
 }
 
 /** Immutable demo release; update only together with rebuilt artifact and digest. */
-export const AGENT_RELEASE = "nimbusops-agent-1.0.0rc2-audit4-ubuntu24.04-amd64.tar.gz";
-export const AGENT_SHA256 = "377e7a0761456ce10814c42efe2cc7f216e0884e4f788b144c37c7470f273c08";
+export const AGENT_RELEASE = "nimbusops-agent-1.0.0rc2-audit5-ubuntu24.04-amd64.tar.gz";
+export const AGENT_SHA256 = "f40efaadacf67b0c6e5fb98d3c031fd7ce91128ca4a82d761772c841ec5d9578";
 
 export function verifiedInstallCommand(origin: string, hostname: string, reenroll = false, caBundle?: string): string {
   if (caBundle !== undefined && (!/^\/[a-zA-Z0-9_./-]+$/.test(caBundle) || caBundle.split("/").includes(".."))) {

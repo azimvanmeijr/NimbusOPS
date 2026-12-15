@@ -276,7 +276,7 @@ def test_normal_deploy_delivers_pinned_image_accepted_by_agent(client, online_ho
     executor = DockerExecutor(runner=runner)
     monkeypatch.setattr(executor, "probe_http", lambda port: True)
     assert executor.execute(command)["status"] == "SUCCEEDED"
-    assert ["docker", "pull", image] in runner.calls
+    assert ["docker", "pull", "--platform", "linux/amd64", image] in runner.calls
     assert next(argv for argv in runner.calls if argv[:2] == ["docker", "run"])[-1] == image
 
 

@@ -165,7 +165,7 @@ def test_agent_endpoints_reject_sim_host_id(client):
     poll = client.post("/api/v1/agents/commands/poll", headers=h, json={})
     assert poll.status_code == 400
     assert poll.json()["error"]["code"] == "SIMULATED_HOST_REJECTED"
-    result = client.post("/api/v1/agents/commands/whatever/result", headers=h, json={"status": "SUCCEEDED"})
+    result = client.post("/api/v1/agents/commands/whatever/result", headers=h, json={"claim_generation": 1, "status": "SUCCEEDED"})
     assert result.status_code == 400
     assert result.json()["error"]["code"] == "SIMULATED_HOST_REJECTED"
 
@@ -173,7 +173,7 @@ def test_agent_endpoints_reject_sim_host_id(client):
 def test_enroll_rejects_sim_hostname(client):
     resp = client.post(
         "/api/v1/agents/enroll",
-        json={"hostname": "sim-ghost", "enrollment_token": "test-enroll-token"},
+        json={"hostname": "sim-ghost", "enrollment_token": "test-enroll-token-0123456789abcdefXYZ"},
     )
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "SIMULATED_HOST_REJECTED"

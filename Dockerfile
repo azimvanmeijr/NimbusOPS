@@ -12,10 +12,14 @@ RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install -c backend/constraints.txt -r backend/requirements.txt
 
 FROM python:3.13-slim AS runtime
+ARG NIMBUSOPS_BUILD_SHA=""
+ARG NIMBUSOPS_BUILD_BRANCH=""
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH \
-    NIMBUSOPS_DATABASE_URL=sqlite:////data/nimbusops.db
+    NIMBUSOPS_DATABASE_URL=sqlite:////data/nimbusops.db \
+    NIMBUSOPS_BUILD_SHA=${NIMBUSOPS_BUILD_SHA} \
+    NIMBUSOPS_BUILD_BRANCH=${NIMBUSOPS_BUILD_BRANCH}
 RUN groupadd --system --gid 10001 nimbusops \
  && useradd --system --uid 10001 --gid nimbusops --home-dir /nonexistent --shell /usr/sbin/nologin nimbusops \
  && mkdir -p /data && chown nimbusops:nimbusops /data

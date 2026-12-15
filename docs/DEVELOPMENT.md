@@ -15,6 +15,23 @@ and the NimbusOps host agent.
 - No global installs: everything lives in a repo-local virtualenv and
   `frontend/node_modules`.
 
+### macOS notes (verified on Apple Silicon, macOS 26)
+
+- Use Homebrew Python 3.13 () for the venv; the
+  system  is 3.9 and too old. Node 26 works (frontend tests repair
+  Node 26 experimental Web Storage globals in ).
+- Docker: Colima is enough and light (, then
+  ). The approved template images
+  are pinned linux/amd64 manifests; they run under emulation on arm64 and
+  take a few seconds to start listening, which the agent HTTP probe now
+  waits for (30s deadline) instead of reporting .
+- Set  in  for loopback
+  HTTP, or the browser drops the session cookie and login fails silently.
+- The agent reports disk usage from  on macOS;  is
+  the sealed system volume and hides real disk pressure.
+- Deployed apps publish on loopback host ports 18080-18084 (nginx-demo is
+  http://localhost:18080/), not 8080.
+
 ## 1. Backend (control server)
 
 ```bash

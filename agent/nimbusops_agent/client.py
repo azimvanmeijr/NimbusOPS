@@ -40,7 +40,21 @@ class Sender:
         retry_status: set[int] | None = None,
         sleep_fn=time.sleep,
         ca_bundle: str | None = None,
+        docker_enabled_ttl: float = 90.0,
+        monotonic_fn=time.monotonic,
     ) -> None:
+        # Bounded numeric config: nonsense values fail at construction,
+        # never as a hung or hammering retry loop at runtime.
+        if isinstance(timeout, bool) or not (0 < float(timeout) <= 120):
+            raise ValueError("timeout must be within (0, 120] seconds")
+        if isinstance(max_retries, bool) or not (1 <= int(max_retries) <= 10):
+            raise ValueError("max_retries must be within [1, 10]")
+        if not (0 < float(backoff_initial) <= 60) or not (0 < float(backoff_max) <= 600):
+            raise ValueError("backoff values out of range")
+        if not (1.0 <= float(backoff_base) <= 10.0):
+            raise ValueError("backoff_base must be within [1, 10]")
+        if not (0 < float(docker_enabled_ttl) <= 86400):
+            raise ValueError("docker_enabled_ttl out of range")
         self.server_url = server_url.rstrip("/")
         self.host_id = host_id
         self.agent_token = agent_token
@@ -61,7 +75,13 @@ class Sender:
         )
         # RC2 F04: authoritative dispatch flag from the last heartbeat.
         # None means "not yet told"; callers should treat that conservatively.
+        # docker_enabled_at stamps when the verdict arrived: a verdict older
+        # than docker_enabled_ttl is stale and must fail closed (heartbeats
+        # failing while polling still works must not execute on old trust).
         self.docker_enabled: bool | None = None
+        self.docker_enabled_at: float | None = None
+        self.docker_enabled_ttl = float(docker_enabled_ttl)
+        self._monotonic = monotonic_fn
 
     def close(self) -> None:
         self._client.close()
@@ -152,6 +172,9 @@ class Sender:
         ok, detail, body = self._post_json("/api/v1/agents/heartbeat", payload)
         if ok and isinstance(body, dict) and isinstance(body.get("docker_enabled"), bool):
             self.docker_enabled = body["docker_enabled"]
+            self.docker_enabled_at = self._monotonic()
+        # A failed heartbeat deliberately does NOT refresh the timestamp:
+        # the previous verdict ages out and dispatch fails closed.
         return ok, detail
 
     def send_telemetry(self, telemetry: dict) -> tuple[bool, str]:

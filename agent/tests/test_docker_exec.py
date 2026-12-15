@@ -24,15 +24,27 @@ NGINX_TEMPLATE = {
 }
 
 
-class FakeRunner:
-    """Records argv, returns canned (returncode, stdout, stderr)."""
+FAKE_CONTAINER_ID = "abc123containerid"
 
-    def __init__(self, results=None, inspect_labels=None):
+
+class FakeRunner:
+    """Records argv, returns canned (returncode, stdout, stderr).
+
+    Inspect is realistic: ``<id>\t<labels-json>\t<state>\t<paused>`` so the
+    executor's ID-based mutations/verification are exercised. ``docker run``
+    establishes the owned container (labels parsed from argv, state
+    running); start/stop/restart/unpause transition the tracked state.
+    """
+
+    def __init__(self, results=None, inspect_labels=None, inspect_state="running", remove_clears=True):
         self.calls: list[list[str]] = []
         self.results = results or []
-        # RC2 F05: lifecycle ops now inspect labels first. Default: container
-        # absent. Tests that mutate a container pass its owned label set.
+        # RC2 F05: lifecycle ops inspect first. Default: container absent.
+        # Tests that mutate a container pass its owned label set.
         self.inspect_labels = inspect_labels
+        self.inspect_state = inspect_state
+        self.container_id = FAKE_CONTAINER_ID
+        self.remove_clears = remove_clears
 
     def __call__(self, argv, timeout):
         if argv[:2] == ["docker", "inspect"]:
@@ -40,13 +52,35 @@ class FakeRunner:
 
             if self.inspect_labels is None:
                 return 1, "", f"Error: No such object: {argv[-1]}"
-            return 0, _json.dumps(self.inspect_labels), ""
+            paused = "true" if self.inspect_state == "paused" else "false"
+            return 0, f"{self.container_id}\t{_json.dumps(self.inspect_labels)}\t{self.inspect_state}\t{paused}", ""
         self.calls.append(list(argv))
         if callable(self.results):
-            return self.results(len(self.calls), argv)
-        if self.results:
-            return self.results.pop(0)
-        return 0, "", ""
+            code, out, err = self.results(len(self.calls), argv)
+        elif self.results:
+            code, out, err = self.results.pop(0)
+        else:
+            code, out, err = 0, "", ""
+        if code == 0 and argv[:2] == ["docker", "run"]:
+            labels = {}
+            for i, arg in enumerate(argv):
+                if arg == "--label" and i + 1 < len(argv) and "=" in argv[i + 1]:
+                    k, _, v = argv[i + 1].partition("=")
+                    labels[k] = v
+            if labels:
+                self.inspect_labels = labels
+            self.inspect_state = "running"
+            if not out.strip():
+                out = self.container_id
+            else:
+                self.container_id = out.strip()
+        elif code == 0 and argv[:2] in (["docker", "start"], ["docker", "restart"], ["docker", "unpause"]):
+            self.inspect_state = "running"
+        elif code == 0 and argv[:2] == ["docker", "stop"]:
+            self.inspect_state = "exited"
+        elif code == 0 and argv[:2] == ["docker", "rm"] and self.remove_clears:
+            self.inspect_labels = None  # gone: inspect now reports absent
+        return code, out, err
 
 
 OWNED_LABELS = {"nimbusops.managed": "true", "nimbusops.deployment": "dep-1"}
@@ -151,15 +185,17 @@ def test_deploy_failure_maps_to_DOCKER_FAILURE():
 def test_deploy_verifies_container_actually_running():
     """SUCCEEDED requires ps output showing the container running."""
 
-    def results(n, argv):
-        if "version" in argv:
-            return 0, "24.0.7", ""
-        if "ps" in argv:
-            return 0, "", ""  # empty: container NOT running
-        return 0, "", ""
-
-    runner = FakeRunner(results=results)
+    runner = FakeRunner(results=[(0, "24.0.7", ""), (0, "", ""), (0, "", "")])
     ex = DockerExecutor(runner=runner)
+    real_run = runner.__call__
+
+    def exited_after_run(argv, timeout):
+        code, out, err = real_run(argv, timeout)
+        if argv[:2] == ["docker", "run"]:
+            runner.inspect_state = "exited"  # container died immediately
+        return code, out, err
+
+    ex._runner = exited_after_run
     outcome = ex.deploy(NGINX_TEMPLATE, deployment_id="dep-1")
     assert outcome["status"] == "UNKNOWN"
     assert outcome["error_code"] == "VERIFY_FAILED"
@@ -204,8 +240,8 @@ def test_start_stop_only_touches_labeled_managed_container():
     outcome = ex.start("nimbusops-nginx-demo-abc12345", deployment_id="dep-1", host_port=None)
     assert outcome["status"] == "SUCCEEDED"
     start_argv = next(a for a in recorded if "start" in a)
-    # Container name is constrained to the nimbusops prefix.
-    assert start_argv[-1] == "nimbusops-nginx-demo-abc12345"
+    # TOCTOU: mutation addresses the inspected container ID, not the name.
+    assert start_argv[-1] == FAKE_CONTAINER_ID
 
 
 def test_start_rejects_non_nimbusops_container_name():
@@ -424,30 +460,25 @@ def test_remove_owned_stopped_container_succeeds():
     here it is already stopped, so rm runs directly and success is verified."""
     runner = FakeRunner(
         inspect_labels={"nimbusops.managed": "true", "nimbusops.deployment": "dep-1"},
-        results=[
-            (0, "24.0.7", ""),     # ensure_available
-            (0, "Exited (0) 2 minutes ago", ""),  # ps -a state check (running check)
-        ],
+        inspect_state="exited",
+        results=[(0, "24.0.7", "")],  # ensure_available
     )
     ex = DockerExecutor(runner=runner)
     outcome = ex.execute(_remove_command())
     assert outcome["status"] == "SUCCEEDED", outcome
     argvs = runner.calls
-    # Only rm after the running check said exited: no docker stop.
+    # Only rm after inspect said exited: no docker stop.
     assert not any(c[:2] == ["docker", "stop"] for c in argvs)
     rm = next(c for c in argvs if c[:2] == ["docker", "rm"])
-    assert rm[2] == NGINX_TEMPLATE["container_name"]
+    assert rm[2] == FAKE_CONTAINER_ID  # ID from inspect, not the name
 
 
 def test_remove_owned_running_container_stops_first():
     """F2: a running owned container is stopped first, then removed."""
     runner = FakeRunner(
         inspect_labels={"nimbusops.managed": "true", "nimbusops.deployment": "dep-1"},
-        results=[
-            (0, "24.0.7", ""),     # ensure_available
-            (0, "Up 2 minutes", ""),  # running check -> running
-            (0, "", ""),           # docker stop
-        ],
+        inspect_state="running",
+        results=[(0, "24.0.7", "")],  # ensure_available
     )
     ex = DockerExecutor(runner=runner)
     outcome = ex.execute(_remove_command())
@@ -455,8 +486,8 @@ def test_remove_owned_running_container_stops_first():
     argvs = runner.calls
     stop = next(c for c in argvs if c[:2] == ["docker", "stop"])
     rm = next(c for c in argvs if c[:2] == ["docker", "rm"])
-    assert stop[2] == NGINX_TEMPLATE["container_name"]
-    assert rm[2] == NGINX_TEMPLATE["container_name"]
+    assert stop[2] == FAKE_CONTAINER_ID
+    assert rm[2] == FAKE_CONTAINER_ID
     # Order matters: stop precedes rm.
     assert argvs.index(stop) < argvs.index(rm)
 
@@ -525,10 +556,10 @@ def test_remove_rm_failure_is_typed_failure():
     """F2: docker rm failing maps to FAILED DOCKER_FAILURE, not UNKNOWN."""
     runner = FakeRunner(
         inspect_labels={"nimbusops.managed": "true", "nimbusops.deployment": "dep-1"},
+        inspect_state="exited",
         results=[
             (0, "24.0.7", ""),
-            (0, "Exited (0) 2 minutes ago", ""),
-            (1, "", "cannot remove: device or resource busy"),
+            (1, "", "cannot remove: device or resource busy"),  # docker rm
         ],
     )
     ex = DockerExecutor(runner=runner)
@@ -543,14 +574,41 @@ def test_remove_verify_absence_after_rm():
     A still-present container is UNKNOWN VERIFY_FAILED, never SUCCEEDED."""
     runner = FakeRunner(
         inspect_labels={"nimbusops.managed": "true", "nimbusops.deployment": "dep-1"},
+        inspect_state="exited",
+        remove_clears=False,  # container stubbornly still present after rm
         results=[
-            (0, "24.0.7", ""),
-            (0, "Exited (0) 2 minutes ago", ""),
-            (0, "", ""),
-            (0, "Up 2 minutes", ""),  # ps -a still shows the container
+            (0, "24.0.7", ""),   # ensure_available
+            (0, "", ""),         # docker rm
         ],
     )
     ex = DockerExecutor(runner=runner)
     outcome = ex.execute(_remove_command())
     assert outcome["status"] == "UNKNOWN", outcome
     assert outcome["error_code"] == "VERIFY_FAILED"
+
+
+# --------------------------------------- probe retry (slow container start)
+
+
+def test_probe_retries_until_app_answers(monkeypatch):
+    """A container is Up before it listens (entrypoint, cross-arch
+    emulation); the deploy probe must wait instead of reporting
+    http_ok=false for an app that answers seconds later."""
+    answers = iter([None, None, 200])
+    monkeypatch.setattr(
+        DockerExecutor, "probe_status", lambda self, port, timeout=5.0: next(answers)
+    )
+    ex = DockerExecutor(
+        runner=FakeRunner(), probe_deadline_seconds=10, probe_interval_seconds=0
+    )
+    assert ex._probe_until_ready(18080) == 200
+
+
+def test_probe_retry_deadline_reports_last_status(monkeypatch):
+    monkeypatch.setattr(
+        DockerExecutor, "probe_status", lambda self, port, timeout=5.0: None
+    )
+    ex = DockerExecutor(
+        runner=FakeRunner(), probe_deadline_seconds=0, probe_interval_seconds=0
+    )
+    assert ex._probe_until_ready(18080) is None

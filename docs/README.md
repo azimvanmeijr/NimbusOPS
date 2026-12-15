@@ -18,12 +18,14 @@ This index points to the current guides and the evidence used to assess NimbusOp
 - [API contract](API.md) — implemented endpoints and operation states.
 - [Data contract](DATA_CONTRACT.md) — units, freshness thresholds, timestamps, and retention.
 - [Security model](SECURITY.md) — enrollment, operator authentication, and Docker execution boundaries.
+- [TLS trust contract](TLS_TRUST_CONTRACT.md) — private CA configuration and certificate verification.
 - [Design direction](../DESIGN.md) — visual system and UI/UX constraints.
 - [Console redesign prototypes](design/nimbusops-console-ui-redesign/) — static HTML design references; sample data is illustrative.
 
 ## Operations
 
 - [Operator provisioning](OPERATOR_PROVISIONING.md) — host enrollment and provisioning flows.
+- [Self-service Add Server](SELF_SERVICE_ADD_SERVER.md) — onboarding existing Ubuntu hosts through the dashboard.
 - [Full MVP operator runbook](FULL_MVP_OPERATOR_RUNBOOK.md) — operational procedures and recovery guidance.
 - [Release runbook](RELEASE_RUNBOOK.md) — release preparation and acceptance steps.
 - [Backup and restore](BACKUP_RESTORE.md) — database backup and recovery.

@@ -39,7 +39,7 @@ Docker Engine -> approved template containers (loopback 18080-18084)
   non-loopback control plane is rejected without explicit opt-in.
 - **Provisioning** (`backend/app/provisioning/`): SSH automatic setup with
   pinned host keys, SHA-256-verified agent bundle
-  (`frontend/public/releases/nimbusops-agent-1.0.0rc2-audit4-ubuntu24.04-amd64.tar.gz`),
+  (`frontend/public/releases/nimbusops-agent-1.0.0rc2-audit5-ubuntu24.04-amd64.tar.gz`),
   bootstrap token via stdin/tmpfs, phased install evidence.
 
 ## Approved templates

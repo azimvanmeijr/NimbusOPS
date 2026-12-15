@@ -68,7 +68,7 @@ default**; enable locally with `NIMBUSOPS_DOCS_ENABLED=true`
 `/provisioning/profiles/{id}/host-key`, `/provisioning/confirm`,
 `/provisioning/requests/{idempotency_key}`, `/provisioning/jobs` (+ `retry`,
 `administrative-cancellation`, `reconcile`). The agent bundle installed by
-provisioning is the SHA-256-pinned audit4 release; see `docs/SECURITY.md`.
+provisioning is the SHA-256-pinned audit5 release; see `docs/SECURITY.md`.
 
 ## Breaking changes (audit integration)
 

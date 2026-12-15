@@ -71,7 +71,7 @@ changing agent source, rebuild the release bundle (below) or
 
 ```bash
 .venv/bin/python -m deploy.rebuild_agent_release \
-  frontend/public/releases/nimbusops-agent-1.0.0rc2-audit4-ubuntu24.04-amd64.tar.gz \
+  frontend/public/releases/nimbusops-agent-1.0.0rc2-audit5-ubuntu24.04-amd64.tar.gz \
   frontend/public/releases/nimbusops-agent-1.0.0rc2-audit5-ubuntu24.04-amd64.tar.gz
 ```
 

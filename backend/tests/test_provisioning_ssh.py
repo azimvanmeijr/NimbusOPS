@@ -605,15 +605,14 @@ def test_installer_os_gate_accepts_only_supported_platforms(distro_id, version, 
     start = lines.index("source /etc/os-release")
     end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("bundle="))
     gate = "\n".join(lines[start + 1:end]).replace("$(uname -m)", '"' + arch + '"')
-    # bash.exe on Windows expands $-tokens in -c arguments before bash parses
-    # them; escape them so the shipped gate evaluates its own variables.
-    gate = gate.replace("$", "\\$")
+    # Feed via stdin: avoids bash.exe $-token expansion on Windows and is correct on Linux.
     script = 'ID=' + distro_id + '\nVERSION_ID=' + version + '\n' + gate + '\n'
-    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    result = subprocess.run(["bash", "-s"], input=script.encode(), capture_output=True)
+    stderr = result.stderr.decode()
     if accepted:
-        assert result.returncode == 0, result.stderr
+        assert result.returncode == 0, stderr
     else:
         assert result.returncode == 2
-        assert "Ubuntu 24.04" in result.stderr
-        assert "Debian 12" in result.stderr
-        assert "Debian 13" in result.stderr
+        assert "Ubuntu 24.04" in stderr
+        assert "Debian 12" in stderr
+        assert "Debian 13" in stderr

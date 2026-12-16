@@ -13,7 +13,7 @@ export function verifiedInstallCommand(origin: string, hostname: string, reenrol
     throw new Error("Invalid absolute CA bundle path");
   }
   const quote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
-  return `# Ubuntu 24.04 amd64 only. Token is prompted privately by the installer.
+  return `# Ubuntu 24.04, Debian 12, or Debian 13 amd64 only. Token is prompted privately by the installer.
 # Requires the reviewed release to be published at this exact URL.
 (
   set -eu

@@ -167,7 +167,7 @@ def setup_contract(op: Annotated[Operator, Depends(admin)]) -> dict[str, Any]:
             "agent_forwarding": False,
         },
         "target_prerequisites": [
-            "Ubuntu 24.04 amd64 with systemd and a 32-hex machine-id",
+            "Ubuntu 24.04, Debian 12 or Debian 13 amd64 with systemd and a 32-hex machine-id",
             "Dedicated SSH user, key installed by the operator, host key pinned in known_hosts",
             "Non-interactive sudo for the pinned installer; never a broad passwordless grant added by the product",
             "Provisioning origin reachable from the target over HTTPS with a trusted CA",
